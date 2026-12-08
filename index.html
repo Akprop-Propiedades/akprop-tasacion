@@ -302,6 +302,9 @@ h1,h2,h3{margin:0;font-weight:400}
 }
 .hero-form input:focus,.hero-form select:focus{outline:none;border-color:var(--ink)}
 .hero-form .btn-primary{width:100%;margin-top:14px}
+.form-status{font-size:14px;line-height:1.45}
+.form-status:has(span:not(:empty)){margin:12px 0 0}
+.form-status a{color:inherit;text-decoration:underline;font-weight:600}
 .hero-form small{display:block;text-align:center;color:var(--muted);font-size:11px;margin-top:10px}
 
 /* ── Lead magnet: bloque reutilizable ── */
@@ -1261,6 +1264,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         </div>
       </div>
       <button type="submit" class="btn btn-primary" data-track="form_submit">Solicitar tasación <span class="arr">→</span></button>
+      <div class="form-status" role="status" aria-live="polite" aria-atomic="true"><span></span><a hidden target="_blank" rel="noopener">Enviar por WhatsApp</a></div>
       <small>Sin costo ni compromiso · Te contacto yo, Ariel</small>
     </form>
   </div>
@@ -1761,6 +1765,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <button type="submit" class="btn btn-primary" data-track="form_submit">
           Solicitar mi tasación <span class="arr">→</span>
         </button>
+      <div class="form-status" role="status" aria-live="polite" aria-atomic="true"><span></span><a hidden target="_blank" rel="noopener">Enviar por WhatsApp</a></div>
         <div class="privacy">
           Al enviar aceptás la <a href="privacidad.html">política de privacidad</a>. Tus datos no se comparten con terceros.
         </div>
@@ -1975,9 +1980,32 @@ document.querySelectorAll('#faqList .faq-item').forEach(item=>{
    2. dataLayer.push  → generate_lead (GTM: GA4 + Meta + Google Ads)
    3. redirect        → gracias.html (URL de conversión)
    ─────────────────────────────────────────── */
+let enviandoLead = false;
+const botonesLead = document.querySelectorAll('#heroForm button[type="submit"], #mainForm button[type="submit"]');
+
+function bloquearEnvioLead(bloqueado){
+  enviandoLead = bloqueado;
+  botonesLead.forEach(btn => {
+    btn.disabled = bloqueado;
+    btn.style.opacity = bloqueado ? '.6' : '';
+  });
+}
+
+window.addEventListener('pageshow', e => {
+  if (e.persisted) {
+    bloquearEnvioLead(false);
+    document.querySelectorAll('.form-status span').forEach(el => { el.textContent = ''; });
+    document.querySelectorAll('.form-status a').forEach(el => { el.hidden = true; });
+  }
+});
+
 async function enviarLead(form, data){
-  const btn = form.querySelector('button[type="submit"]');
-  if(btn){ btn.disabled = true; btn.style.opacity = '.6'; }
+  if (enviandoLead) return;
+  bloquearEnvioLead(true);
+  const estado = form.querySelector('.form-status span');
+  const alternativa = form.querySelector('.form-status a');
+  alternativa.hidden = true;
+  estado.textContent = 'Enviando tu solicitud…';
 
   const nombre    = (data.get('name')    || '').trim();
   const contacto  = (data.get('phone')   || '').trim();
@@ -1988,43 +2016,54 @@ async function enviarLead(form, data){
 
   // 1. Tokko
   try{
-    await fetch('/api/lead', {
+    const respuesta = await fetch('/api/lead', {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
       body:    JSON.stringify({ nombre, contacto, direccion, tipo, superficie, origen: formId, utm: utms }),
     });
-  }catch(_){ /* silencioso: nunca bloquear la conversión del usuario */ }
+    if (!respuesta.ok) throw new Error('Envío no confirmado');
+    const resultado = await respuesta.json();
+    if (resultado?.ok !== true) throw new Error('Envío no confirmado');
+  }catch(_){
+    alternativa.href = buildWhatsApp(data);
+    alternativa.hidden = false;
+    estado.textContent = 'No pudimos confirmar el envío. Podés reintentar o ';
+    bloquearEnvioLead(false);
+    return;
+  }
 
+  estado.textContent = 'Recibimos tu solicitud.';
   // 2. dataLayer
-  window.dataLayer = window.dataLayer || [];
-  window.dataLayer.push(Object.assign({
-    event:            'generate_lead',
-    form_type:        'landing-tasacion',
-    form_position:    formId,
-    lead_type:        'tasacion',
-    item_id:          'servicio-tasacion',
-    // Valor asignado a un lead de captación (no es el precio de una propiedad).
-    // USD 50, en dólares a propósito: el tag "FB2 - Lead" de GTM tiene
-    // currency fijo en "USD" y lee el precio de la clave 'item_price'
-    // (variable JS 'item_price' del contenedor). Se mandan las dos claves:
-    // 'item_price' para GTM y 'value' por si algún tag futuro usa el estándar.
-    item_price:       50,
-    value:            50,
-    currency:         'USD',
-    property_type:    tipo,
-    property_zone:    direccion,
-    property_size:    superficie,
-    captured_name:    nombre,
-    captured_phone:   normalizarTel(contacto),
-  }, utms));
+  try {
+    window.dataLayer = window.dataLayer || [];
+    window.dataLayer.push(Object.assign({
+      event:            'generate_lead',
+      form_type:        'landing-tasacion',
+      form_position:    formId,
+      lead_type:        'tasacion',
+      item_id:          'servicio-tasacion',
+      // Valor asignado a un lead de captación (no es el precio de una propiedad).
+      // USD 50, en dólares a propósito: el tag "FB2 - Lead" de GTM tiene
+      // currency fijo en "USD" y lee el precio de la clave 'item_price'
+      // (variable JS 'item_price' del contenedor). Se mandan las dos claves:
+      // 'item_price' para GTM y 'value' por si algún tag futuro usa el estándar.
+      item_price:       50,
+      value:            50,
+      currency:         'USD',
+      property_type:    tipo,
+      property_zone:    direccion,
+      property_size:    superficie,
+      captured_name:    nombre,
+      captured_phone:   normalizarTel(contacto),
+    }, utms));
+  } catch (_) { /* la medición no debe impedir la confirmación */ }
 
-  // 2b. Registrar la conversión en la página de agradecimiento.
-  // Evita perder el evento por la redirección inmediata.
-  try{ sessionStorage.setItem('akprop_oai_lead_pending', '1'); }catch(_){}
-
-  // 3. Gracias — el nombre viaja por sessionStorage, NO por la URL
-  //    (no metemos datos personales en la query: van a parar a GA4/Ads)
-  try{ sessionStorage.setItem('akprop_lead_nombre', nombre.split(' ')[0] || ''); }catch(_){}
+  // 3. Guardar la confirmación de Tokko para medirla al abrir gracias.html.
+  // No se incluyen datos personales en la URL.
+  try{
+    sessionStorage.setItem('akprop_tasacion_aceptada', '1');
+    sessionStorage.setItem('akprop_lead_nombre', nombre.split(' ')[0] || '');
+  }catch(_){}
   setTimeout(()=>{ window.location.href = 'gracias.html'; }, 250);
 }
 

@@ -264,25 +264,30 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     });
   }
 
-  // ChatGPT Ads: emitir el lead en la página de confirmación, sin redirección inmediata.
-  // La marca sólo se crea al enviar el formulario; no cuenta visitas directas ni recargas.
+  // Consumir una sola vez la confirmación guardada tras la aceptación de Tokko.
+  var confirmada = false;
   try {
-    if (sessionStorage.getItem('akprop_oai_lead_pending') === '1') {
-      sessionStorage.removeItem('akprop_oai_lead_pending');
+    if (sessionStorage.getItem('akprop_tasacion_aceptada') === '1') {
+      sessionStorage.removeItem('akprop_tasacion_aceptada');
+      confirmada = true;
+    }
+  } catch (_) { /* no interrumpir la página ni la descarga del informe */ }
+
+  if (confirmada) {
+    try {
       if (typeof window.oaiq === 'function') {
         window.oaiq('measure', 'lead_created', { type: 'customer_action' });
       }
-    }
-  } catch (_) { /* no interrumpir la página de agradecimiento */ }
+    } catch (_) { /* una medición no debe bloquear la otra */ }
 
-  // dataLayer — página de confirmación (conversión de Meta / Google Ads)
-  window.dataLayer = window.dataLayer || [];
-  window.dataLayer.push({
-    event:     'lead_confirmado',
-    form_type: 'landing-tasacion',
-    lead_type: 'tasacion',
-    page_type: 'gracias'
-  });
+    window.dataLayer = window.dataLayer || [];
+    window.dataLayer.push({
+      event:     'lead_confirmado',
+      form_type: 'landing-tasacion',
+      lead_type: 'tasacion',
+      page_type: 'gracias'
+    });
+  }
 })();
 </script>
 </body>
